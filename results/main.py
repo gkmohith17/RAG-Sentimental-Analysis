@@ -1,10 +1,10 @@
 # main.py
 import os
 from src.config import Config
-from data_processor import DataProcessor
-from vector_store import WeaviateVectorStore
-from rag_pipeline import RAGEmotionClassifier
-from evaluation import RAGEvaluator
+from src.data_processor import DataProcessor
+from src.vector_store import WeaviateVectorStore
+from src.rag_pipeline import RAGEmotionClassifier
+from src.evaluation import RAGEvaluator
 
 def main():
     """Main execution pipeline"""

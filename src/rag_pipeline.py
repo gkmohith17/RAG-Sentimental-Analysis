@@ -24,7 +24,7 @@ Examples:
 """
         
         for i, example in enumerate(retrieved_examples, 1):
-            prompt += f"{i}. Text: "{example['text']}" → Emotion: {example['label']} ({example['emotion_name']})\n"
+            prompt += f"{i}. Text: \"{example['text']}\" → Emotion: {example['label']} ({example['emotion_name']})\n"
         
         prompt += f"""
 Now classify this text. Reply with ONLY the number (0-5):
