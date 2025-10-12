@@ -9,9 +9,10 @@ class Config:
     
     # Hugging Face Configuration
     HF_API_TOKEN = os.getenv("HF_API_TOKEN", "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")
-    HF_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-    HF_LLM_MODEL = "mistralai/Mistral-7B-Instruct-v0.2"  # Free inference API
-    HF_API_URL = "https://api-inference.huggingface.co/embeddings/"
+    HF_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+    HF_LLM_MODEL = "google/flan-t5-base" # Free inference API
+    HF_API_URL = "https://api-inference.huggingface.co/models/"
+
     
     # RAG Parameters
     TOP_K_RETRIEVAL = 5

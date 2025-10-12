@@ -15,43 +15,73 @@ class WeaviateVectorStore:
         self.config = config
         self.client = None
         
-    def get_hf_embeddings(self, texts: List[str]) -> List[List[float]]:
-        """Get embeddings from Hugging Face API"""
-        api_url = f"{self.config.HF_API_URL}{self.config.HF_EMBEDDING_MODEL}"
-        headers = {"Authorization": f"Bearer {self.config.HF_API_TOKEN}"}
-        
-        max_retries = 3
-        retry_delay = 20
+    # vector_store.py
+import weaviate
+from weaviate.classes.config import Configure, Property, DataType
+from weaviate.classes.init import Auth
+import pandas as pd
+from tqdm import tqdm
+from typing import List, Dict
+import requests
+import time
 
-        texts = [str(t) for t in texts]
+class WeaviateVectorStore:
+    """Manage Weaviate vector database for emotion classification"""
+    
+    def __init__(self, config):
+        self.config = config
+        self.client = None
         
-        for attempt in range(max_retries):
+    def get_hf_embeddings(self, texts: list[str]) -> list[list[float]]:
+        """Get embeddings from Hugging Face Inference API using sentence transformers"""
+        api_url = f"{self.config.HF_API_URL}{self.config.HF_EMBEDDING_MODEL}"
+        headers = {
+            "Authorization": f"Bearer {self.config.HF_API_TOKEN}",
+            "Content-Type": "application/json"
+        }
+
+        embeddings = []
+        
+        for text in texts:
             try:
-                response = requests.post(
-                    api_url,
-                    headers=headers,
-                    json={
-                        "model": self.config.HF_EMBEDDING_MODEL,
-                        "inputs": texts
-                    }
-                )
+                # Send single text to get its embedding
+                payload = {
+                    "inputs": text,
+                    "options": {"wait_for_model": True}
+                }
                 
-                if response.status_code == 503:
-                    print(f"Model loading... waiting {retry_delay}s (attempt {attempt + 1}/{max_retries})")
-                    time.sleep(retry_delay)
-                    continue
-                    
+                response = requests.post(api_url, headers=headers, json=payload)
                 response.raise_for_status()
-                return response.json()
-                
-            except Exception as e:
-                if attempt < max_retries - 1:
-                    print(f"Error: {e}. Retrying in {retry_delay}s...")
-                    time.sleep(retry_delay)
+                data = response.json()
+
+                # Parse the embedding from response
+                if isinstance(data, list):
+                    if isinstance(data[0], (int, float)):
+                        # Direct embedding vector
+                        embeddings.append(data)
+                    elif isinstance(data[0], list):
+                        # Nested - take mean/first token embedding
+                        # For sentence-transformers, usually need to mean pool
+                        if isinstance(data[0][0], (int, float)):
+                            # It's token embeddings, take first one (CLS token)
+                            embeddings.append(data[0])
+                        else:
+                            raise ValueError(f"Unexpected nested structure: {type(data[0][0])}")
                 else:
-                    raise
+                    raise ValueError(f"Unexpected response type: {type(data)}")
+                    
+            except requests.exceptions.HTTPError as e:
+                print(f"HTTP Error for text: {text[:50]}...")
+                print(f"Response: {response.text if 'response' in locals() else 'No response'}")
+                raise
+            except Exception as e:
+                print(f"Error processing text: {text[:50]}...")
+                if 'data' in locals():
+                    print(f"Response data: {str(data)[:200]}")
+                raise
         
-        raise Exception("Failed to get embeddings after all retries")
+        return embeddings
+
         
     def connect(self):
         """Connect to Weaviate Cloud"""
