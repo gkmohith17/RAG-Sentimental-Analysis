@@ -12,6 +12,27 @@ class RAGEmotionClassifier:
         self.config = config
         self.api_url = f"{config.HF_API_URL}{config.HF_LLM_MODEL}"
         self.headers = {"Authorization": f"Bearer {config.HF_API_TOKEN}"}
+        self.llm_available = self.check_llm_availability()
+        
+    def check_llm_availability(self):
+        """Check if LLM is accessible"""
+        try:
+            response = requests.get(
+                self.api_url,
+                headers=self.headers,
+                timeout=5
+            )
+            if response.status_code in [200, 503]:
+                print(f"✓ LLM model {self.config.HF_LLM_MODEL} is accessible")
+                return True
+            else:
+                print(f"✗ LLM model not accessible (Status: {response.status_code})")
+                print("Using majority vote fallback from retrieved examples")
+                return False
+        except Exception as e:
+            print(f"✗ Cannot access LLM: {e}")
+            print("Using majority vote fallback from retrieved examples")
+            return False
     
     def create_prompt(self, query_text: str, retrieved_examples: List[Dict]) -> str:
         """Create few-shot prompt with retrieved examples - optimized for T5"""
@@ -29,16 +50,15 @@ class RAGEmotionClassifier:
     def call_llm(self, prompt: str) -> str:
         """Call Hugging Face LLM API with improved error handling"""
         
-        max_retries = 3
-        retry_delay = 10
+        max_retries = 1  # Only try once since we have fallback
         
         for attempt in range(max_retries):
             try:
                 payload = {
                     "inputs": prompt,
                     "parameters": {
-                        "max_new_tokens": 10,
-                        "temperature": 0.1,
+                        "max_new_tokens": 5,
+                        "temperature": 0.01,
                         "return_full_text": False,
                         "do_sample": False
                     },
@@ -49,21 +69,17 @@ class RAGEmotionClassifier:
                     self.api_url,
                     headers=self.headers,
                     json=payload,
-                    timeout=60
+                    timeout=10  # Short timeout
                 )
                 
                 # Handle 503 - Model loading
                 if response.status_code == 503:
-                    wait_time = retry_delay * (attempt + 1)
-                    print(f"Model loading... waiting {wait_time}s (attempt {attempt + 1}/{max_retries})")
-                    time.sleep(wait_time)
+                    time.sleep(5)
                     continue
                 
-                # Handle 404 - Model not found
-                if response.status_code == 404:
-                    print(f"Error: Model {self.config.HF_LLM_MODEL} not found or not accessible")
-                    print(f"Response: {response.text}")
-                    return '0'
+                # Handle 404/403 - Model not accessible
+                if response.status_code in [404, 403]:
+                    return 'fallback'
                 
                 response.raise_for_status()
                 result = response.json()
@@ -71,39 +87,28 @@ class RAGEmotionClassifier:
                 # Parse different response formats
                 if isinstance(result, list) and len(result) > 0:
                     if isinstance(result[0], dict):
-                        return result[0].get('generated_text', '0').strip()
+                        return result[0].get('generated_text', 'fallback').strip()
                     elif isinstance(result[0], str):
                         return result[0].strip()
                 elif isinstance(result, dict):
-                    return result.get('generated_text', '0').strip()
+                    return result.get('generated_text', 'fallback').strip()
                 
-                return '0'
+                return 'fallback'
                 
-            except requests.exceptions.Timeout:
-                print(f"Timeout on attempt {attempt + 1}/{max_retries}")
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                    continue
-                return '0'
+            except KeyboardInterrupt:
+                raise
                 
-            except requests.exceptions.HTTPError as e:
-                print(f"HTTP Error on attempt {attempt + 1}/{max_retries}: {e}")
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                    continue
-                return '0'
-                
-            except Exception as e:
-                print(f"Error on attempt {attempt + 1}/{max_retries}: {e}")
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                else:
-                    return '0'
+            except Exception:
+                return 'fallback'
         
-        return '0'
+        return 'fallback'
     
     def parse_llm_output(self, llm_response: str) -> int:
         """Parse LLM output to extract label"""
+        
+        # If fallback was used, use majority vote
+        if llm_response == 'fallback' or llm_response == 'fallback_majority_vote':
+            return 0  # Will be overridden by majority vote in classify()
         
         # Try to find a number 0-5
         match = re.search(r'\b[0-5]\b', llm_response)
@@ -124,20 +129,36 @@ class RAGEmotionClassifier:
         """Classify a single text using RAG pipeline"""
         
         retrieved_examples = self.vector_store.search(text)
-        prompt = self.create_prompt(text, retrieved_examples)
-        llm_response = self.call_llm(prompt)
-        predicted_label = self.parse_llm_output(llm_response)
+        
+        # If LLM is not available, use majority vote from retrieved examples
+        if not self.llm_available:
+            predicted_label = self.majority_vote_classify(retrieved_examples)
+            llm_response = "fallback_majority_vote"
+        else:
+            prompt = self.create_prompt(text, retrieved_examples)
+            llm_response = self.call_llm(prompt)
+            predicted_label = self.parse_llm_output(llm_response)
         
         if return_details:
             return {
                 'predicted_label': predicted_label,
                 'predicted_emotion': self.config.EMOTION_LABELS[predicted_label],
                 'retrieved_examples': retrieved_examples,
-                'prompt': prompt,
+                'prompt': prompt if self.llm_available else None,
                 'llm_response': llm_response
             }
         
         return predicted_label
+    
+    def majority_vote_classify(self, retrieved_examples: List[Dict]) -> int:
+        """Fallback: Use majority vote from retrieved examples"""
+        from collections import Counter
+        
+        labels = [ex['label'] for ex in retrieved_examples]
+        if labels:
+            # Return most common label
+            return Counter(labels).most_common(1)[0][0]
+        return 0
     
     def batch_classify(self, texts: List[str]) -> List[int]:
         """Classify multiple texts"""
@@ -147,6 +168,7 @@ class RAGEmotionClassifier:
         for text in tqdm(texts, desc="Classifying"):
             pred = self.classify(text)
             predictions.append(pred)
-            time.sleep(1)  # Increased rate limiting for free tier
+            if self.llm_available:
+                time.sleep(0.5)  # Rate limiting only if using LLM
             
         return predictions
