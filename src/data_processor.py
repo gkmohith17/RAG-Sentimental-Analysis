@@ -26,7 +26,12 @@ class DataProcessor:
         """Load and preprocess emotion dataset"""
         print(f"Loading data from {filepath}...")
         
-        df = pd.read_csv(filepath)
+        try:
+            df = pd.read_csv(filepath, encoding='utf-8-sig')
+        except UnicodeDecodeError:
+            print("⚠️ UTF-8 failed, trying ISO-8859-1...")
+            df = pd.read_csv(filepath, encoding='ISO-8859-1')
+
         
         if 'tweet' in df.columns:
             df.rename(columns={'tweet': 'text'}, inplace=True)

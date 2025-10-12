@@ -22,13 +22,18 @@ class WeaviateVectorStore:
         
         max_retries = 3
         retry_delay = 20
+
+        texts = [str(t) for t in texts]
         
         for attempt in range(max_retries):
             try:
                 response = requests.post(
                     api_url,
                     headers=headers,
-                    json={"inputs": texts, "options": {"wait_for_model": True}}
+                    json={
+                        "model": self.config.HF_EMBEDDING_MODEL,
+                        "inputs": texts
+                    }
                 )
                 
                 if response.status_code == 503:
@@ -89,6 +94,7 @@ class WeaviateVectorStore:
             batch_df = df.iloc[i:i+batch_size]
             
             texts = batch_df['clean_text'].tolist()
+            
             vectors = self.get_hf_embeddings(texts)
             
             with collection.batch.dynamic() as batch:
