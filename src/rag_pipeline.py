@@ -134,10 +134,18 @@ class RAGEmotionClassifier:
         if not self.llm_available:
             predicted_label = self.majority_vote_classify(retrieved_examples)
             llm_response = "fallback_majority_vote"
+            classification_method = "majority_vote"
         else:
             prompt = self.create_prompt(text, retrieved_examples)
             llm_response = self.call_llm(prompt)
-            predicted_label = self.parse_llm_output(llm_response)
+            
+            # Check if LLM failed and we need fallback
+            if llm_response == 'fallback':
+                predicted_label = self.majority_vote_classify(retrieved_examples)
+                classification_method = "majority_vote_fallback"
+            else:
+                predicted_label = self.parse_llm_output(llm_response)
+                classification_method = "llm"
         
         if return_details:
             return {
@@ -145,7 +153,8 @@ class RAGEmotionClassifier:
                 'predicted_emotion': self.config.EMOTION_LABELS[predicted_label],
                 'retrieved_examples': retrieved_examples,
                 'prompt': prompt if self.llm_available else None,
-                'llm_response': llm_response
+                'llm_response': llm_response,
+                'classification_method': classification_method
             }
         
         return predicted_label
