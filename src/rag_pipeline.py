@@ -1,119 +1,129 @@
 # rag_pipeline.py
 from typing import List, Dict
-import requests
+import google.generativeai as genai
 import re
 import time
 
 class RAGEmotionClassifier:
-    """Main RAG pipeline for emotion classification"""
+    """Main RAG pipeline for emotion classification using Gemini"""
     
     def __init__(self, vector_store, config):
         self.vector_store = vector_store
         self.config = config
-        self.api_url = f"{config.HF_API_URL}{config.HF_LLM_MODEL}"
-        self.headers = {"Authorization": f"Bearer {config.HF_API_TOKEN}"}
-        self.llm_available = self.check_llm_availability()
+        self.llm_available = self.initialize_gemini()
         
-    def check_llm_availability(self):
-        """Check if LLM is accessible"""
+    def initialize_gemini(self):
+        """Initialize Gemini API"""
         try:
-            response = requests.get(
-                self.api_url,
-                headers=self.headers,
-                timeout=5
-            )
-            if response.status_code in [200, 503]:
-                print(f"✓ LLM model {self.config.HF_LLM_MODEL} is accessible")
-                return True
-            else:
-                print(f"✗ LLM model not accessible (Status: {response.status_code})")
+            # Check if API key is set
+            if not self.config.GEMINI_API_KEY or self.config.GEMINI_API_KEY == "YOUR_GEMINI_API_KEY_HERE":
+                print("✗ Gemini API key not set in config.py")
                 print("Using majority vote fallback from retrieved examples")
                 return False
+            
+            genai.configure(api_key=self.config.GEMINI_API_KEY)
+            self.model = genai.GenerativeModel(self.config.GEMINI_MODEL)
+            
+            # Test with a simple query
+            test_response = self.model.generate_content("Hello")
+            
+            print(f"✓ Gemini model {self.config.GEMINI_MODEL} is accessible")
+            return True
+            
         except Exception as e:
-            print(f"✗ Cannot access LLM: {e}")
+            print(f"✗ Cannot access Gemini: {e}")
             print("Using majority vote fallback from retrieved examples")
             return False
     
     def create_prompt(self, query_text: str, retrieved_examples: List[Dict]) -> str:
-        """Create few-shot prompt with retrieved examples - optimized for T5"""
+        """Create few-shot prompt with retrieved examples"""
         
-        # Simplified prompt for T5 models
-        prompt = "Classify the emotion (0=sadness, 1=joy, 2=love, 3=anger, 4=fear, 5=surprise).\n\n"
+        prompt = """You are an emotion classifier. Classify the given text into ONE of these emotions:
+0 = sadness
+1 = joy
+2 = love
+3 = anger
+4 = fear
+5 = surprise
+
+Here are some examples:
+
+"""
         
-        for i, example in enumerate(retrieved_examples[:3], 1):  # Use only top 3 examples
-            prompt += f"Text: {example['text']}\nEmotion: {example['label']}\n\n"
+        # Add top 3 retrieved examples
+        for i, example in enumerate(retrieved_examples[:3], 1):
+            emotion_name = self.config.EMOTION_LABELS[example['label']]
+            prompt += f"Text: \"{example['text']}\"\nEmotion: {example['label']} ({emotion_name})\n\n"
         
-        prompt += f"Text: {query_text}\nEmotion:"
+        prompt += f"""Now classify this text:
+Text: "{query_text}"
+Emotion: 
+
+IMPORTANT: Respond with ONLY the number (0-5). Do not include any explanation."""
         
         return prompt
     
     def call_llm(self, prompt: str) -> str:
-        """Call Hugging Face LLM API with improved error handling"""
+        """Call Gemini API with robust response handling"""
         
-        max_retries = 1  # Only try once since we have fallback
-        
-        for attempt in range(max_retries):
-            try:
-                payload = {
-                    "inputs": prompt,
-                    "parameters": {
-                        "max_new_tokens": 5,
-                        "temperature": 0.01,
-                        "return_full_text": False,
-                        "do_sample": False
-                    },
-                    "options": {"wait_for_model": True, "use_cache": False}
-                }
+        try:
+            # Configure generation settings
+            generation_config = {
+                'temperature': 0.1,
+                'top_p': 0.95,
+                'top_k': 40,
+                'max_output_tokens': 10,
+            }
+            
+            response = self.model.generate_content(
+                prompt,
+                generation_config=generation_config
+            )
+            
+            # Handle different response structures
+            if response:
+                # Try direct text access first
+                try:
+                    if hasattr(response, 'text') and response.text:
+                        return response.text.strip()
+                except:
+                    pass
                 
-                response = requests.post(
-                    self.api_url,
-                    headers=self.headers,
-                    json=payload,
-                    timeout=10  # Short timeout
-                )
+                # Try parts accessor
+                try:
+                    if hasattr(response, 'parts') and response.parts:
+                        return response.parts[0].text.strip()
+                except:
+                    pass
                 
-                # Handle 503 - Model loading
-                if response.status_code == 503:
-                    time.sleep(5)
-                    continue
-                
-                # Handle 404/403 - Model not accessible
-                if response.status_code in [404, 403]:
-                    return 'fallback'
-                
-                response.raise_for_status()
-                result = response.json()
-                
-                # Parse different response formats
-                if isinstance(result, list) and len(result) > 0:
-                    if isinstance(result[0], dict):
-                        return result[0].get('generated_text', 'fallback').strip()
-                    elif isinstance(result[0], str):
-                        return result[0].strip()
-                elif isinstance(result, dict):
-                    return result.get('generated_text', 'fallback').strip()
-                
-                return 'fallback'
-                
-            except KeyboardInterrupt:
-                raise
-                
-            except Exception:
-                return 'fallback'
-        
-        return 'fallback'
+                # Try candidates accessor
+                try:
+                    if hasattr(response, 'candidates') and response.candidates:
+                        if response.candidates[0].content.parts:
+                            return response.candidates[0].content.parts[0].text.strip()
+                except:
+                    pass
+            
+            return 'fallback'
+            
+        except Exception as e:
+            error_msg = str(e)
+            # Don't print rate limit errors multiple times
+            if '429' not in error_msg:
+                print(f"Gemini API error: {error_msg}")
+            return 'fallback'
     
     def parse_llm_output(self, llm_response: str) -> int:
         """Parse LLM output to extract label"""
         
-        # If fallback was used, use majority vote
+        # If fallback was used
         if llm_response == 'fallback' or llm_response == 'fallback_majority_vote':
             return 0  # Will be overridden by majority vote in classify()
         
-        # Try to find a number 0-5
-        match = re.search(r'\b[0-5]\b', llm_response)
+        # Try to find a number 0-5 at the start of response
+        match = re.search(r'\b([0-5])\b', llm_response)
         if match:
-            label = int(match.group())
+            label = int(match.group(1))
             if label in self.config.EMOTION_LABELS:
                 return label
         
@@ -135,6 +145,7 @@ class RAGEmotionClassifier:
             predicted_label = self.majority_vote_classify(retrieved_examples)
             llm_response = "fallback_majority_vote"
             classification_method = "majority_vote"
+            prompt = None
         else:
             prompt = self.create_prompt(text, retrieved_examples)
             llm_response = self.call_llm(prompt)
@@ -152,7 +163,7 @@ class RAGEmotionClassifier:
                 'predicted_label': predicted_label,
                 'predicted_emotion': self.config.EMOTION_LABELS[predicted_label],
                 'retrieved_examples': retrieved_examples,
-                'prompt': prompt if self.llm_available else None,
+                'prompt': prompt,
                 'llm_response': llm_response,
                 'classification_method': classification_method
             }
@@ -178,6 +189,6 @@ class RAGEmotionClassifier:
             pred = self.classify(text)
             predictions.append(pred)
             if self.llm_available:
-                time.sleep(0.5)  # Rate limiting only if using LLM
+                time.sleep(0.2)  # Rate limiting - Gemini allows more requests
             
         return predictions
