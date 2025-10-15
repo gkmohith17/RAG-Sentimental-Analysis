@@ -72,24 +72,28 @@ def main():
         save_path=os.path.join(config.RESULTS_PATH, 'confusion_matrix.png')
     )
     
-    # Step 6: Interactive testing
+    # Step 6: Keep connection alive for API
     print("\n" + "="*60)
-    print("STEP 6: INTERACTIVE TESTING")
+    print("STEP 6: BACKEND READY FOR API")
     print("="*60)
-    print("\nType text to classify (or 'quit' to exit)\n")
-    
-    while True:
-        user_input = input("Enter text: ").strip()
-        
-        if user_input.lower() == 'quit':
-            break
-            
-        if user_input:
-            result = rag_classifier.classify(user_input, return_details=True)
-            print(f"\n→ Predicted: {result['predicted_emotion']} (label: {result['predicted_label']})\n")
-    
-    vector_store.close()
-    print("\n✓ Pipeline completed!")
+    print("\n✓ RAG Pipeline initialized successfully!")
+    print("✓ Vector store ready for API queries")
+    print("\n⚠️  Keep this script running - it's needed for the API")
+    print("\nNext steps:")
+    print("  1. Open a NEW terminal")
+    print("  2. Run: python api.py")
+    print("  3. Access frontend in browser or Claude artifact")
+    print("\nPress Ctrl+C to stop the backend when done.\n")
 
+    # Keep the script running (don't close vector store yet)
+    try:
+        import time
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n\n🛑 Shutting down...")
+        vector_store.close()
+        print("✓ Pipeline closed!")
+        
 if __name__ == "__main__":
     main()
