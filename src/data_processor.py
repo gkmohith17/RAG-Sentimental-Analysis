@@ -22,7 +22,24 @@ class DataProcessor:
         
         return text
     
-    def load_data(self, filepath: str) -> pd.DataFrame:
+    def reduce_dataset(self, df: pd.DataFrame, fraction: float = 0.5) -> pd.DataFrame:
+        """Reduce dataset size while maintaining label distribution"""
+        print(f"Reducing dataset to {fraction*100}% of original size...")
+        print(f"Original size: {len(df)} samples")
+        
+        reduced_df, _ = train_test_split(
+            df,
+            train_size=fraction,
+            stratify=df['label'],
+            random_state=42
+        )
+        
+        print(f"Reduced size: {len(reduced_df)} samples")
+        print(f"Reduced label distribution:\n{reduced_df['label'].value_counts()}")
+        
+        return reduced_df
+    
+    def load_data(self, filepath: str, reduce_by: float = None) -> pd.DataFrame:
         """Load and preprocess emotion dataset"""
         print(f"Loading data from {filepath}...")
         
@@ -43,6 +60,10 @@ class DataProcessor:
         
         print(f"Loaded {len(df)} samples")
         print(f"Label distribution:\n{df['label'].value_counts()}")
+        
+        # Reduce dataset if requested
+        if reduce_by is not None:
+            df = self.reduce_dataset(df, fraction=reduce_by)
         
         return df
     
