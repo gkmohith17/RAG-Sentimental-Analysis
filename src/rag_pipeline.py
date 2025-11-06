@@ -17,7 +17,7 @@ class RAGEmotionClassifier:
         try:
             # Check if API key is set
             if not self.config.GEMINI_API_KEY or self.config.GEMINI_API_KEY == "YOUR_GEMINI_API_KEY_HERE":
-                print("✗ Gemini API key not set in config.py")
+                print("Gemini API key not set in config.py")
                 print("Using majority vote fallback from retrieved examples")
                 return False
             

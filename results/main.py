@@ -20,7 +20,7 @@ def main():
     print("="*60)
     
     processor = DataProcessor(config)
-    df = processor.load_data(config.DATA_PATH, reduce_by=0.2    )
+    df = processor.load_data(config.DATA_PATH, reduce_by=0.02   )
     train_df, test_df = processor.create_train_test_split(df, test_size=0.2)
     
     # Step 2: Setup Weaviate Cloud
