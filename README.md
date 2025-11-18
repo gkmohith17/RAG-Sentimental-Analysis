@@ -17,28 +17,51 @@ The project is divided into the following components:
 
 ## Setup
 
-1. **Install dependencies**:
+1. **Create a virtual environment**:
+   ```bash
+   python -m venv venv
+   source venv/bin/activate  # On Windows, use `venv\Scripts\activate`
+   ```
+
+2. **Install dependencies**:
    ```bash
    pip install -r results/requirements.txt
    ```
-2. **Set environment variables**:
-   - Create a `.env` file in the root of the project and add the following variables:
+
+3. **Obtain API Keys**:
+   - **Weaviate**:
+     - Go to the [Weaviate Cloud Console](https://console.weaviate.cloud/).
+     - Create a new cluster.
+     - Once the cluster is created, copy the `Cluster URL` and `API Key`.
+   - **Hugging Face**:
+     - Go to [Hugging Face](https://huggingface.co/).
+     - Create an account or log in.
+     - Go to your profile settings and create a new `Access Token`.
+   - **Google AI Studio**:
+     - Go to [Google AI Studio](https://aistudio.google.com/).
+     - Create a new project or use an existing one.
+     - Get your `API Key`.
+
+4. **Set environment variables**:
+   - Create a `.env` file in the root of the project and add the following variables, replacing the placeholders with your actual keys:
      ```
      WEAVIATE_URL="your-weaviate-url"
      WEAVIATE_API_KEY="your-weaviate-api-key"
      HF_API_TOKEN="your-hugging-face-api-token"
      GEMINI_API_KEY="your-gemini-api-key"
      ```
-3. **Run the main script**:
-   ```bash
-   python results/main.py
-   ```
-4. **Run the API**:
-   ```bash
-   python results/api.py
-   ```
-5. **Open the frontend**:
-   - Open `frontend/index.html` in your browser.
+
+5. **Run the application**:
+   - **Start the main script**:
+     ```bash
+     python results/main.py
+     ```
+   - **Start the API**:
+     ```bash
+     python results/api.py
+     ```
+   - **Open the frontend**:
+     - Open `frontend/index.html` in your browser.
 
 ## Usage
 
